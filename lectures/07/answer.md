@@ -2,78 +2,137 @@
 
 ## 演習
 
-<!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
+Windowsのローカル環境からTerraformでデプロイした。
 
-- STEP 3 の plan の最後の行：
-- STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
+- plan：Plan: 36 to add, 0 to change, 0 to destroy.
+- apply：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- CloudFrontの配信ID：E38Q7PYQ4S5WHN
+- 認証なしのAPI応答：HTTP/1.1 401 Unauthorized
 
-```text
-
-```
-
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
-- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
+Lambdaの作成計画は以下のとおり。アカウントIDは伏せた。
 
 ```text
+# aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "wLaoooYIl62rRhr3LpcUN2ME5TSAPDCbkJJ6kz9TmP8="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- 気づき・疑問：
+招待メールから初回ログインし、パスワードを設定した。「生成AIを業務で使うときの注意点を3つ教えてください。」と質問すると、著作権、データプライバシー、出力の信頼性についての回答が返った。
+
+ログの抜粋：
+
+```text
+2026-12-07T01:47:19 Using model: us.amazon.nova-lite-v1:0
+usage: {"inputTokens": 18, "outputTokens": 251, "totalTokens": 269, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}
+2026-12-07T01:47:22 REPORT RequestId: 761cfee3-d9e4-47d1-9710-f4793041ddf5 Duration: 4271.14 ms Billed Duration: 4616 ms Memory Size: 128 MB Max Memory Used: 90 MB Init Duration: 344.61 ms
+```
+
+ログの時刻はUTCで、回答時刻は日本時間の10時47分ごろ。Durationは4271.14msで、初回起動は別に344.61msかかった。課金対象時間は4616msだった。
 
 ## 宿題
 
-<!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
+取り組んだ範囲：基礎・実装。
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
-- 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+### 動作・公開範囲・構成
 
-### 実装 の記録
+ログイン後の回答と、認証情報なしではAPIが401になることを確認した。画面自体にはアクセスできるが、チャットAPIにはCognitoの認証が必要になる。自由なサインアップは許可せず、設定したメールアドレスの利用者を招待する構成とした。
 
-<!-- 実装まで進んだら書きます。 -->
+| 役割 | AWSリソース |
+|---|---|
+| 画面の保存・配信 | S3、CloudFront |
+| ログイン・APIの認証 | Cognito、API Gatewayの認証設定 |
+| リクエストの受け付け | API Gateway |
+| チャット処理 | Lambda（128MB、タイムアウト30秒） |
+| 回答の生成 | BedrockのNova Lite |
+| 実行ログ | CloudWatch Logs（保持7日） |
+| Terraformの状態管理 | アプリ用とは別のS3バケット |
 
-- 変更したところと理由：
-- plan の差分（最後の行と、変わるリソース）：
-- 変更の前後の結果（同じ質問での違い）：
-- 戻し方と、戻した結果：
+### 月額試算
 
-### 発展1 の記録
+利用者100人が1日10回、月20日使うと仮定すると、月20,000回になる。1回あたりの入力18・出力251トークンは、今回のログの実測値を使った。
 
-<!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
+Nova Liteの入力100万トークンあたり0.06米ドル、出力100万トークンあたり0.24米ドルを前提に計算する。
 
-- 接続先と、使ったモデル：
-- API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
-- 動作の結果（Lambda のログなど）：
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+20,000 ×（18 × 0.06 ÷ 1,000,000 ＋ 251 × 0.24 ÷ 1,000,000）＝ 1.2264米ドル／月
 
-### 発展2 の記録
+推論だけなら約1.23米ドルとなる。無料枠やクレジットは差し引いていない。1回の質問を基にした試算なので、会話履歴を送る場合や回答が長くなる場合は増える。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs・Cognito等の料金はこの金額に含めておらず、アプリ全体の月額とは異なる。
 
-<!-- 発展2 まで進んだら書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
+料金の参照：[Amazon Bedrock料金](https://aws.amazon.com/bedrock/pricing/)、[AWSのNova Lite紹介資料（価格記載）](https://d1.awsstatic.com/onedam/marketing-channels/website/aws/en_US/events/approved/reinvent-2025/reinvent/2024/slides/aim/AIM398-NEW_Practical-generative-AI-using-Amazon-Nova.pdf)。試算日：2026年12月7日。
 
-- 2-1 判断の基準（Green を出す前に決めたもの）：
-- 2-1 Green の変更：
-- 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
-- 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
-- 2-1 切り替えたか、切り戻したか、その理由：
-- 2-1 切り戻しにかかった時間：
-- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
-- 2-2 使った AI と、指示（貼り付け）：
-- 2-2 ① デプロイの報告と、自分の判断：
-- 2-2 ② カナリアの状況の報告と、自分の判断：
-- 2-2 ③ 切り替えの報告と、自分の判断：
-- 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+### 確認したこと
+
+AIツールはローカル環境の準備、コードの変更と復元、コマンドの確認、planとログの読み取り、費用計算、解答の整理に使った。AWSへのログイン、plan・applyの実行、画面での質問、未認証APIの確認は手元で行った。
+
+PowerShellではTerraformの引数を引用符で囲む必要があった。画面で回答が返るだけでなく、認証なしのアクセスが拒否されることや、使用モデル・トークン数をログで確認するところまでが動作確認だと分かった。
+
+### 実装の記録
+
+simplechat/lambda/index.pyのmaxTokensだけを512から128に変更した。出力を減らすと、3つの注意点を最後まで答えられるか確認するため。同じ質問を送り、両方とも入力は18トークンだった。
+
+planはPlan: 0 to add, 1 to change, 0 to destroy.で、Lambdaのsource_code_hashが更新された。applyも0 added, 1 changed, 0 destroyed.となった。
+
+| 項目 | 変更前（上限512） | 変更後（上限128） | 切り戻し後（上限512） |
+|---|---|---|---|
+| 入力トークン | 18 | 18 | 18 |
+| 出力トークン | 251 | 128 | 421 |
+| 終了理由 | end_turn | max_tokens | end_turn |
+| Lambda実行時間 | 4271.14ms | 2841.54ms | 4600.72ms |
+| 課金対象時間 | 4616ms | 3181ms | 4955ms |
+| 初回起動時間 | 344.61ms | 338.82ms | 353.59ms |
+| 回答 | 注意点を3つ回答 | 2つ目の説明中に終了 | 3つの項目とまとめまで回答 |
+
+変更後は「2. モデルの透明性と説明可能性」の説明が「生」で途切れた。ログの終了理由もmax_tokensだったので、上限による打ち切りと確認できた。出力は減ったが、短くまとまった回答にはならなかった。実行時間も短かったものの、それぞれ1回の計測なので、速度の改善とは断定できない。初回起動時間と課金対象時間も分けて記録した。
+
+元に戻すため、maxTokensを512へ戻してplanを作成した。Lambdaのsource_code_hashが元の値に戻る差分で、Plan: 0 to add, 1 to change, 0 to destroy.だった。切り戻し後に同じ質問を送り、2026年12月7日02:18 UTCのログでNova Lite、入力18・出力421トークン、終了理由end_turnを確認した。画面でも3つの項目とまとめまで回答された。
+
+同じ設定に戻しても、最初の251トークンと同じ回答にはならなかった。temperatureは0.7のままなので、設定変更の効果と生成ごとのばらつきは分けて考える必要がある。
+
+最後にterraform planを実行し、No changes. Your infrastructure matches the configuration.となることを確認した。
 
 ## 片付け
 
-<!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
-     期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
-
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+未実施。アプリとstate用のS3バケットが残っている。片付けの予定時期は未定。
