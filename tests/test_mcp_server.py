@@ -7,7 +7,8 @@ app/mcp_servers.json の glossary サーバーを実際に起動し（stdio）�
 import json
 
 import pytest
-from pydantic_ai.messages import ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from app.mcp_agent import (
@@ -89,3 +90,35 @@ def test_config_mistakes_are_reported_in_words(tmp_path, text, expected):
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigError, match=expected):
         read_config(path)
+
+
+@pytest.mark.parametrize("lecture", [2, 99, 0, 5])
+def test_quiz_result_reaches_model_through_mcp(tmp_path, lecture):
+    """問題と答え、または出題できない理由がMCP経由でモデルへ渡る。"""
+    tool_name = "glossary_make_quiz"
+    received = []
+
+    def respond(messages, info):
+        returns = [p for m in messages for p in m.parts
+                   if isinstance(p, ToolReturnPart) and p.tool_name == tool_name]
+        if not returns:
+            return ModelResponse(parts=[ToolCallPart(
+                tool_name, {"lecture": lecture}, tool_call_id="quiz",
+            )])
+        content = str(returns[-1].content)
+        received.append(content)
+        if lecture == 2:
+            quiz = json.loads(content)
+            assert quiz["lecture"] == 2
+            assert quiz["question"] and quiz["answer"]
+        else:
+            assert f"第{lecture}回のクイズは作れません" in content
+            assert "出題できる回：" in content
+            assert "回番号を指定してください" in content
+        return ModelResponse(parts=[TextPart("ツール結果を確認しました。")])
+
+    result = build_mcp_agent(_glossary_only_config(tmp_path)).run_sync(
+        f"第{lecture}回のクイズを作って", model=FunctionModel(respond),
+    )
+    assert len(received) == 1
+    assert result.usage.requests == 2
